@@ -82,10 +82,36 @@ export default function App() {
   const [deck1Data, setDeck1Data] = useState<Deck | null>(null)
   const [deck2Data, setDeck2Data] = useState<Deck | null>(null)
   const [focusedCard, setFocusedCard] = useState<Card | null>(null)
+  const [background, setBackground] = useState<string | null>(null)
   const wsRef = useRef<WebSocket | null>(null)
 
+  const tokenFromQuery = new URLSearchParams(window.location.search).get("token")
+
   useEffect(() => {
-    const ws = new WebSocket(import.meta.env.VITE_WS_URL || "ws://localhost:8787/")
+    axios.get(`${import.meta.env.VITE_WORKER_HOST ? `https://${import.meta.env.VITE_WORKER_HOST}/api/${tokenFromQuery}/last-card` : `http://localhost:8787/api/${tokenFromQuery}/last-card`}`)
+      .then((response) => {
+        const data = response.data
+        if (data && data.card) {
+          setFocusedCard(data.card)
+        }
+      })
+      .catch((error) => {
+        console.error("Error fetching last card:", error)
+      })
+    axios.get(`${import.meta.env.VITE_WORKER_HOST ? `https://${import.meta.env.VITE_WORKER_HOST}/api/${tokenFromQuery}/last-background` : `http://localhost:8787/api/${tokenFromQuery}/last-background`}`)
+      .then((response) => {
+        const data = response.data
+        if (data && data.backgroundColor) {
+          setBackground(data.backgroundColor)
+        }
+      })
+      .catch((error) => {
+        console.error("Error fetching last background:", error)
+      })
+  }, [tokenFromQuery])
+
+  useEffect(() => {
+    const ws = new WebSocket(import.meta.env.VITE_WORKER_HOST ? `wss://${import.meta.env.VITE_WORKER_HOST}/${tokenFromQuery}` : "ws://localhost:8787/")
     wsRef.current = ws
 
     ws.onopen = () => {
@@ -102,7 +128,12 @@ export default function App() {
 
     ws.onmessage = (event) => {
       const data = JSON.parse(event.data)
-      if (data.type === "clear") {
+      if (data.type === "card") {
+        setFocusedCard(data.card)
+      }
+      else if (data.type === "background") {
+        setBackground(data.backgroundColor)
+      } else if (data.type === "clear") {
         setFocusedCard(null)
       }
     }
@@ -110,7 +141,7 @@ export default function App() {
     return () => {
       ws.close()
     }
-  }, [])
+  }, [tokenFromQuery])
 
   const handleDecksSubmit = (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault()
@@ -181,7 +212,31 @@ export default function App() {
                   required
                 />
               </div>
-              <Button type="submit">Submit</Button>
+              <Button type="submit" className="cursor-pointer">Submit</Button>
+              <div className="flex flex-col gap-4">
+                <Label htmlFor="background">
+                  Background Color
+                </Label>
+                <Input
+                  type="color"
+                  id="background"
+                  value={background || '#000000'}
+                  onChange={(e) => {
+                    setBackground(e.target.value)
+                  }}
+                />
+                <Button
+                  type="button"
+                  className="cursor-pointer"
+                  onClick={() => {
+                    if (wsRef.current) {
+                      wsRef.current.send(JSON.stringify({ type: "background", backgroundColor: background }))
+                    }
+                  }}
+                >
+                  Set Background Color
+                </Button>
+              </div>
             </form>
           </CardContent>
         </Card>
@@ -191,7 +246,7 @@ export default function App() {
             <p className="text-sm text-zinc-400">Click on a card to view it</p>
             {focusedCard && (
               <button
-                className="text-sm text-red-500 hover:text-red-400"
+                className="text-sm text-red-500 hover:text-red-400 cursor-pointer"
                 onClick={() => {
                   setFocusedCard(null)
                   if (wsRef.current) {
